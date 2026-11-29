@@ -221,6 +221,12 @@ fi
 # "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER\n" 字符串字面量保持原样，管理器
 # 仍能按原名识别该特性。
 normalize_priority_uid_filter_guard() {
+  if grep -RqsE '^[[:space:]]*config[[:space:]]+KSU_SUSFS_PRIORITY_UID_FILTER([[:space:]]|$)' \
+    "$KERNEL_ROOT/KernelSU/kernel/Kconfig"; then
+    echo "驱动已原生支持 PRIORITY_UID_FILTER，保留独立配置"
+    return 0
+  fi
+
   local f
   # 主补丁中的 +#ifdef/+#endif 行（不触碰上下文行，hunk 行数不变，可正常应用）
   [[ -f "$SUSFS_PATCH" ]] \
