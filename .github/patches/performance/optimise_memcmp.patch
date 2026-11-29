@@ -1,7 +1,7 @@
-From f8cd4869c143ec5540167ae235a677726b9c1e4e Mon Sep 17 00:00:00 2001
-From: Ahmed Al-Nassif <mr.ahmed.nassif@gmail.com>
-Date: Mon, 22 Jun 2026 22:47:18 +0300
-Subject: [PATCH 08/24] arm64: lib: Optimize memcmp
+From ca82046a8aacd7a39a81aa06e1ef8293097875bd Mon Sep 17 00:00:00 2001
+From: Wilco Dijkstra <wilco.dijkstra@arm.com>
+Date: Fri, 29 Oct 2021 15:39:00 +0100
+Subject: [PATCH] arm64: lib: Optimize memcmp
 
 Rewrite memcmp to improve performance. On small and medium inputs
 performance is typically 25% better. Large inputs use a SIMD loop
@@ -10,13 +10,12 @@ previous version.
 
 Signed-off-by: Adithya R <gh0strider.2k18.reborn@gmail.com>
 Signed-off-by: Forenche <prahul2003@gmail.com>
-Signed-off-by: Ahmed Al-Nassif <mr.ahmed.nassif@gmail.com>
 ---
  arch/arm64/lib/memcmp.S | 231 ++++++++++++++++++++++++----------------
  1 file changed, 142 insertions(+), 89 deletions(-)
 
 diff --git a/arch/arm64/lib/memcmp.S b/arch/arm64/lib/memcmp.S
-index a5ccf2c55..997cc53c3 100644
+index a5ccf2c55f911..997cc53c35bb2 100644
 --- a/arch/arm64/lib/memcmp.S
 +++ b/arch/arm64/lib/memcmp.S
 @@ -3,7 +3,7 @@
@@ -171,6 +170,7 @@ index a5ccf2c55..997cc53c3 100644
  
  	/* Compare data bytes and set return value to 0, -1 or 1.  */
  L(return):
+@@ -108,31 +88,104 @@ L(return):
  	rev	data2, data2
  #endif
  	cmp	data1, data2
@@ -261,6 +261,7 @@ index a5ccf2c55..997cc53c3 100644
 +	eor	v1.16b, v2.16b, v3.16b
 +	eor	v2.16b, v4.16b, v5.16b
 +	umaxp	v1.16b, v1.16b, v2.16b
++	umaxp	v0.16b, v0.16b, v1.16b
 +	umaxp	v0.16b, v0.16b, v0.16b
 +	fmov	tmp, d0
 +	ccmp	tmp, 0, 0, hi
