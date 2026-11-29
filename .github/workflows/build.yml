@@ -1028,59 +1028,57 @@ jobs:
             fi
           }
 
-          # 必要配置：仅在 SYSVIPC kABI 补丁成功应用后启用 CONFIG_SYSVIPC，
-          # 避免 task_struct 缺少 sysvsem/sysvshm 成员导致编译失败
+          # IPC
           enable_config_if_defined CONFIG_SYSVIPC
-
-          # IPC mechanisms
-          enable_config_if_defined CONFIG_SYSCTL
           enable_config_if_defined CONFIG_POSIX_MQUEUE
 
-          # Core namespace support (required for Droidspaces)
-          enable_config_if_defined CONFIG_NAMESPACES
-          enable_config_if_defined CONFIG_PID_NS
-          enable_config_if_defined CONFIG_UTS_NS
+          # Namespaces
           enable_config_if_defined CONFIG_IPC_NS
+          enable_config_if_defined CONFIG_PID_NS
 
-          # Network namespace and virtual networking
-          enable_config_if_defined CONFIG_NET_NS
-          enable_config_if_defined CONFIG_MACVLAN
-          enable_config_if_defined CONFIG_VETH
-          enable_config_if_defined CONFIG_BRIDGE
-
-          # Filesystem support for containers
+          # HW Access Support
           enable_config_if_defined CONFIG_DEVTMPFS
-          enable_config_if_defined CONFIG_FUSE_FS
-          enable_config_if_defined CONFIG_TUN
-          enable_config_if_defined CONFIG_OVERLAY_FS
 
-          # User namespaces (sandboxing)
+          # Networking (Enhanced NAT support)
+          enable_config_if_defined CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
+
+          # --- Below configs are optional but recommended ---
+
+          # Fix for docker unsafe procfs error
           enable_config_if_defined CONFIG_USER_NS
 
-          # Seccomp support
-          enable_config_if_defined CONFIG_SECCOMP
-          enable_config_if_defined CONFIG_SECCOMP_FILTER
-
-          # IPv6 NAT for containers
+          # IPv6 in NAT mode (NAT66)
           enable_config_if_defined CONFIG_IP6_NF_NAT
           enable_config_if_defined CONFIG_IP6_NF_TARGET_MASQUERADE
 
-          # tmpfs POSIX ACL and xattr (for NixOS support)
-          enable_config_if_defined CONFIG_TMPFS_POSIX_ACL
-          enable_config_if_defined CONFIG_TMPFS_XATTR
+          # Macvlan mode (--net=macvlan). kABI-safe: on a 5.15 GKI tree it changed none
+          # of the 8423 exported symbols, and the driver is self-contained
+          enable_config_if_defined CONFIG_MACVLAN
 
-          # 可选: 网络相关配置 (Docker/NAT 模式)
-          enable_config_if_defined CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
+          # UFW support
+          enable_config_if_defined CONFIG_IP_NF_TARGET_REJECT
+          enable_config_if_defined CONFIG_IP6_NF_TARGET_REJECT
           enable_config_if_defined CONFIG_NETFILTER_XT_TARGET_LOG
           enable_config_if_defined CONFIG_NETFILTER_XT_MATCH_RECENT
+
+          # Fail2ban support
           enable_config_if_defined CONFIG_IP_SET
           enable_config_if_defined CONFIG_IP_SET_HASH_IP
           enable_config_if_defined CONFIG_IP_SET_HASH_NET
           enable_config_if_defined CONFIG_NETFILTER_XT_SET
 
-          # REJECT 目标在不同内核版本上的符号名可能不同，按实际存在的配置启用
-          enable_config_if_defined CONFIG_NETFILTER_XT_TARGET_REJECT
-          enable_config_if_defined CONFIG_IP_NF_TARGET_REJECT
+          # Enable xattr, posix acl support on tmpfs
+          # For NixOS support
+          enable_config_if_defined CONFIG_TMPFS_POSIX_ACL
+          enable_config_if_defined CONFIG_TMPFS_XATTR
+
+          # Binfmt support
+          enable_config_if_defined CONFIG_BINFMT_MISC
+          enable_config_if_defined CONFIG_BINFMT_SCRIPT
+          enable_config_if_defined CONFIG_BINFMT_ELF
+
+          # Overlay filesystem
+          enable_config_if_defined CONFIG_OVERLAY_FS
 
           # 压力停滞信息 (PSI) - 内存/CPU/IO 压力监控，4.20+ 可用
           enable_config_if_defined CONFIG_PSI
@@ -1089,17 +1087,6 @@ jobs:
           # 不是 CONFIG_MGLRU（那是旧名称，5.17+ 后改名）
           enable_config_if_defined CONFIG_LRU_GEN
           enable_config_if_defined CONFIG_LRU_GEN_ENABLED
-
-          # Control groups (cgroups) - container resource management
-          enable_config_if_defined CONFIG_CGROUPS
-          enable_config_if_defined CONFIG_CGROUP_DEVICE
-          enable_config_if_defined CONFIG_CGROUP_SCHED
-          enable_config_if_defined CONFIG_FAIR_GROUP_SCHED
-          enable_config_if_defined CONFIG_CGROUP_FREEZER
-          enable_config_if_defined CONFIG_CGROUP_NET_PRIO
-          enable_config_if_defined CONFIG_MEMCG
-          enable_config_if_defined CONFIG_MEMCG_SWAP
-          enable_config_if_defined CONFIG_CGROUP_CPUACCT
 
           echo "Droidspaces 集成完成"
 
