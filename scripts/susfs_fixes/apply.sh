@@ -164,41 +164,23 @@ s = open(path, encoding='utf-8', errors='surrogateescape').read()
 
 # 三个声明的完整文本（含 6.6 版本分岔的 #if/#else/#endif）
 pat = re.compile(
-    r"static int \(\*cap_capable_fn\)[^
-]*
-[^
-]*
-"
-    r"static void \(\*audit_log_n_untrustedstring_fn\)[^
-]*
-"
-    r"#if LINUX_VERSION_CODE >= KERNEL_VERSION\(6, 6, 0\)
-"
-    r"static int \(\*security_validate_transition_fn\)[^
-]*
-"
-    r"#else
-"
-    r"static int \(\*security_validate_transition_fn\)[^
-]*
-[^
-]*
-"
-    r"#endif
-"
+    r"static int \(\*cap_capable_fn\)[^\n]*\n[^\n]*\n"
+    r"static void \(\*audit_log_n_untrustedstring_fn\)[^\n]*\n"
+    r"#if LINUX_VERSION_CODE >= KERNEL_VERSION\(6, 6, 0\)\n"
+    r"static int \(\*security_validate_transition_fn\)[^\n]*\n"
+    r"#else\n"
+    r"static int \(\*security_validate_transition_fn\)[^\n]*\n[^\n]*\n"
+    r"#endif\n"
 )
 m = pat.search(s)
 if not m:
-    if "#ifndef CONFIG_KSU_SUSFS
-static int (*cap_capable_fn)" in s:
+    if "#ifndef CONFIG_KSU_SUSFS\nstatic int (*cap_capable_fn)" in s:
         print("selinux_hide.c: declarations already guarded, skip")
         sys.exit(0)
     print("::error::selinux_hide.c: 未找到预期的三处函数指针声明（上游结构可能已变化）", file=sys.stderr)
     sys.exit(1)
 
-s = s[:m.start()] + "#ifndef CONFIG_KSU_SUSFS
-" + m.group(0) + "#endif
-" + s[m.end():]
+s = s[:m.start()] + "#ifndef CONFIG_KSU_SUSFS\n" + m.group(0) + "#endif\n" + s[m.end():]
 open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
 print("selinux_hide.c: wrapped cap_capable/audit_log/security_validate_transition declarations in #ifndef CONFIG_KSU_SUSFS")
 PYEOF
