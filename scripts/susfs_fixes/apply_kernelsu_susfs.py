@@ -16,7 +16,22 @@ simonpunk/susfs4ksu 的补丁针对 flat kernel/ksu.c，与 tiann/KernelSU 结�
 import sys
 from pathlib import Path
 
-KSU_KERNEL = Path("KernelSU/kernel")
+# ---------------------------------------------------------------------------
+# 路径解析：从命令行参数获取 KernelSU 根目录，向后兼容硬编码路径
+# 接受两种参数形式：
+#   <kernelsu-repo>/        -> KSU_KERNEL = <arg>/kernel
+#   <kernelsu-repo>/kernel/ -> KSU_KERNEL = <arg>
+# ---------------------------------------------------------------------------
+if len(sys.argv) > 1:
+    _arg = Path(sys.argv[1])
+    if (_arg / "core" / "init.c").exists():
+        KSU_KERNEL = _arg
+    elif (_arg / "kernel" / "core" / "init.c").exists():
+        KSU_KERNEL = _arg / "kernel"
+    else:
+        KSU_KERNEL = _arg / "kernel"
+else:
+    KSU_KERNEL = Path("KernelSU/kernel")
 
 # ---------------------------------------------------------------------------
 # 小工具：按“语义行”匹配，忽略缩进与尾随空格/分号前后空格
@@ -176,29 +191,42 @@ def _add_susfs_include(s: str):
 
 
 def _replace_hook_inits(s: str):
-    """把 hook 初始化调用替换为受 CONFIG_KSU_SUSFS 保护的 susfs_init()。"""
+    """把 hook 初始化调用替换为受 CONFIG_KSU_SUSFS 保护的 susfs_init()。
+
+    只插入一次 susfs_init()：第一个命中的 hook 调用被替换为 susfs_init()，
+    其余的 hook 调用直接移除（避免重复调用 susfs_init()）。若文件中已存在
+    susfs_init()（例如前置补丁已处理过），则直接移除所有 hook 调用，
+    不再插入额外的 susfs_init()。
+    """
     hook_calls = (
         "ksu_syscall_hook_manager_init();",
         "ksu_syscall_hook_init();",
         "ksu_lsm_hook_init();",
     )
+    already_has_susfs = "susfs_init()" in s
+    susfs_added = False
     changed = False
     lines = s.split("\n")
     new_lines = []
     for line in lines:
         n = _strip_paren_space(_norm(line))
-        replaced = False
+        matched = None
         for hc in hook_calls:
             if n == _strip_paren_space(_norm(hc)):
-                indent = _indent(line)
-                new_lines.append(f"{indent}#if defined(CONFIG_KSU_SUSFS)")
-                new_lines.append(f"{indent}    susfs_init();")
-                new_lines.append(f"{indent}#endif")
-                replaced = True
-                changed = True
+                matched = hc
                 break
-        if not replaced:
+        if matched is None:
             new_lines.append(line)
+            continue
+        changed = True
+        if already_has_susfs or susfs_added:
+            # 移除重复的 hook 调用，不再插入额外的 susfs_init()
+            continue
+        indent = _indent(line)
+        new_lines.append(f"{indent}#if defined(CONFIG_KSU_SUSFS)")
+        new_lines.append(f"{indent}    susfs_init();")
+        new_lines.append(f"{indent}#endif")
+        susfs_added = True
     return "\n".join(new_lines), changed
 
 
