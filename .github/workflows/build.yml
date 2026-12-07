@@ -1962,7 +1962,7 @@ jobs:
           CONFIG_KSU_SUSFS_SUS_MAP=y
           EOF
 
-      - name: Apply USB-Arsenal patches and config
+      - name: 应用 USB-Arsenal 补丁和配置
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           # USB-Arsenal: ravindu644/USB-Arsenal kernel patches + gadget/NAT config.
