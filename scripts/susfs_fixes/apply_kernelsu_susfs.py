@@ -392,10 +392,69 @@ def modify_kbuild():
     return True
 
 
+# ---------------------------------------------------------------------------
+# ksud.h / ksud_integration.c：移除 ksu_stop_input_hook_runtime
+#
+# upstream 10_enable_susfs_for_ksu.patch 删除了 ksu_stop_input_hook_runtime 的
+# 声明（ksud.h）与所有调用（ksud_integration.c），改用 static_key 逻辑。但该
+# 补丁针对较旧的 tiann/KernelSU 提交，在较新提交中上下文易漂移，patch 命令
+# 会部分失败：声明被删而调用残留，导致 -Werror 隐式声明编译错误。
+# 本函数用宽松匹配移除残留调用，并清理 ksud.h 的声明，
+# 保证无论 patch 部分应用到何种程度，编译都不会因该函数失败。
+# ---------------------------------------------------------------------------
+
+def _remove_lines_containing(path: Path, marker: str) -> bool:
+    """删除文件中所有包含 marker 的行，返回是否有变更。"""
+    if not path.exists():
+        print(f"WARNING: {path} not found, skipping", file=sys.stderr)
+        return False
+    lines = path.read_text(encoding="utf-8").split("\n")
+    new_lines = [ln for ln in lines if marker not in ln]
+    if len(new_lines) != len(lines):
+        path.write_text("\n".join(new_lines), encoding="utf-8")
+        return True
+    return False
+
+
+def modify_ksud() -> bool:
+    """在 ksud_integration.c / ksud.h 中移除 ksu_stop_input_hook_runtime。
+
+    upstream 10_enable_susfs_for_ksu.patch 删除了该函数的声明（ksud.h）与所有
+    调用（ksud_integration.c），改用 static_key 逻辑。但该补丁针对较旧的
+    tiann/KernelSU 提交，在较新提交中上下文易漂移，patch 命令会部分失败：
+    声明被删而调用残留，导致 -Werror 隐式声明编译错误。
+
+    本函数用逐行宽松匹配把残留调用移除，并清理 ksud.h 的声明，保证无论 patch
+    部分应用到何种程度，编译都不会因该函数失败。
+    """
+    changed = False
+
+    ksud_integration = KSU_KERNEL / "runtime" / "ksud_integration.c"
+    ksud_h = KSU_KERNEL / "runtime" / "ksud.h"
+
+    # ksud_integration.c：移除所有对 ksu_stop_input_hook_runtime() 的调用。
+    # 该函数已随 patch 一并被移除，残留调用会因声明缺失而触发 -Werror。
+    # 逐行匹配不依赖上下文缩进，对 KernelSU 提交漂移具备鲁棒性。
+    if _remove_lines_containing(ksud_integration, "ksu_stop_input_hook_runtime()"):
+        changed = True
+        print("ksud_integration.c: ksu_stop_input_hook_runtime() 调用已移除")
+
+    # ksud.h：移除已不存在的函数声明，避免编译器把残留调用当隐式声明
+    if ksud_h.exists():
+        if _remove_lines_containing(ksud_h, "void ksu_stop_input_hook_runtime(void);"):
+            changed = True
+            print("ksud.h: ksu_stop_input_hook_runtime() 声明已移除")
+        else:
+            print("ksud.h: ksu_stop_input_hook_runtime() 声明已不存在，无需处理")
+
+    return changed
+
+
 def main():
     kconfig_ok = modify_kconfig()
     init_ok = modify_init_c()
     kbuild_ok = modify_kbuild()
+    ksud_ok = modify_ksud()
 
     # init.c 是关键：没有 susfs_init() 就没有 SUSFS
     if not init_ok:
