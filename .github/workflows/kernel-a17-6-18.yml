@@ -96,16 +96,16 @@ on:
         required: false
         type: boolean
         default: false
-      skip_incompatible:
-        description: "功能不兼容或无法使用时自动跳过该功能（不中断构建）"
-        required: false
-        type: boolean
-        default: true
       use_performance_patches:
         description: "启用 性能补丁（供应商补丁，无需外部依赖）"
         required: false
         type: boolean
         default: false
+      skip_incompatible:
+        description: "功能不兼容或无法使用时自动跳过该功能（不中断构建）"
+        required: false
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       kernelsu_variant:
