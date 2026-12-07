@@ -771,6 +771,18 @@ jobs:
               git clone https://github.com/tiann/KernelSU.git "$KERNEL_ROOT/KernelSU"
               # 使用 KernelSU 官方 setup.sh 创建 drivers/kernelsu 符号链接
               bash "$KERNEL_ROOT/KernelSU/kernel/setup.sh" main
+              # 对齐到指定 ksu_commit（setup.sh main 只拉 latest main，可能超前或滞后于目标提交）
+              if [ -n "$KSU_COMMIT" ]; then
+                if ! git -C "$KERNEL_ROOT/KernelSU" checkout --detach "$KSU_COMMIT" 2>/dev/null; then
+                  git -C "$KERNEL_ROOT/KernelSU" fetch origin "$KSU_COMMIT"
+                  git -C "$KERNEL_ROOT/KernelSU" checkout --detach "$KSU_COMMIT"
+                fi
+                if [ "$(git -C "$KERNEL_ROOT/KernelSU" rev-parse HEAD)" != "$KSU_COMMIT" ]; then
+                  echo "::error::KernelSU 检出官方构建提交 $KSU_COMMIT 失败，无法对齐管理器版本"
+                  exit 1
+                fi
+                echo "KernelSU 已检出到官方构建提交 $KSU_COMMIT（KSU 版本 $((30000 + $(git -C "$KERNEL_ROOT/KernelSU" rev-list --count HEAD))))"
+              fi
               # SUSFS 集成：仅在启用 SUSFS 时应用驱动侧补丁与内核文件
               if [[ "${{ inputs.enable_susfs }}" == "true" ]]; then
                 # 应用 10_enable_susfs_for_ksu.patch 到 KernelSU 源码
