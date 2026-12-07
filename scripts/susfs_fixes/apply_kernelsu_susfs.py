@@ -134,7 +134,12 @@ _SUSFS_MENU = [
 
 
 def modify_kconfig():
-    """在 Kconfig 中添加完整的 KSU_SUSFS 菜单。"""
+    """在 Kconfig 中添加完整的 KSU_SUSFS 菜单。
+
+    优先在最外层 endmenu 前插入；若找不到 endmenu（上游 Kconfig 结构变动），
+    则尝试在 menu "KernelSU" 内插入；最后回退到文件末尾追加，保证对上游
+    结构漂移具备鲁棒性。
+    """
     kconfig = KSU_KERNEL / "Kconfig"
     if not kconfig.exists():
         print(f"WARNING: {kconfig} not found, skipping SUSFS menu for KernelSU", file=sys.stderr)
@@ -147,8 +152,30 @@ def modify_kconfig():
     lines = s.split("\n")
     idx = _find_endmenu_idx(lines)
     if idx < 0:
-        print("WARNING: endmenu not found in Kconfig, skipping SUSFS menu", file=sys.stderr)
-        return False
+        # 回退：找 menu "KernelSU"，在其 endmenu 前插入
+        for i, line in enumerate(lines):
+            if _norm(line) == 'menu "KernelSU"':
+                # 向后找该 menu 的 endmenu
+                depth = 0
+                j = i
+                while j < len(lines):
+                    nj = _norm(lines[j])
+                    if nj.startswith('menu "'):
+                        depth += 1
+                    elif nj == "endmenu":
+                        depth -= 1
+                        if depth == 0:
+                            insert_lines = list(_SUSFS_MENU) + [""]
+                            lines[j:j] = insert_lines
+                            kconfig.write_text("\n".join(lines), encoding="utf-8")
+                            print("Kconfig: SUSFS menu added inside menu \"KernelSU\"")
+                            return True
+                    j += 1
+        # 最后回退：追加到文件末尾
+        lines.extend(["", *list(_SUSFS_MENU), ""])
+        kconfig.write_text("\n".join(lines), encoding="utf-8")
+        print("Kconfig: SUSFS menu appended to file end")
+        return True
 
     # 在 endmenu 之前插入 SUSFS 子菜单（嵌套于 menu "KernelSU" 内）
     insert_lines = list(_SUSFS_MENU) + [""]
@@ -198,10 +225,16 @@ def _replace_hook_inits(s: str):
     susfs_init()（例如前置补丁已处理过），则直接移除所有 hook 调用，
     不再插入额外的 susfs_init()。
     """
+    # 常见的 hook 初始化调用；上游 KernelSU 可能改名，这里多备几个候选。
+    # 只要命中任意一个，就把第一个替换为 susfs_init()，其余移除。
     hook_calls = (
         "ksu_syscall_hook_manager_init();",
         "ksu_syscall_hook_init();",
         "ksu_lsm_hook_init();",
+        "ksu_syscall_table_hook_init();",
+        "ksu_hooks_init();",
+        "ksu_hook_manager_init();",
+        "ksu_lsm_init();",
     )
     already_has_susfs = "susfs_init()" in s
     susfs_added = False
@@ -235,7 +268,14 @@ def _insert_susfs_init_in_func(s: str):
     if "susfs_init()" in s:
         return s, False, "susfs_init() already present"
 
-    func_patterns = ("kernelsu_init(", "ksu_init(", "init_kernelsu(")
+    func_patterns = (
+        "kernelsu_init(",
+        "ksu_init(",
+        "init_kernelsu(",
+        "ksu_module_init(",
+        "kernelsu_module_init(",
+        "ksu_driver_init(",
+    )
     for fp in func_patterns:
         idx = s.find(fp)
         if idx < 0:
@@ -260,10 +300,14 @@ def _guard_removed_hook_calls(s: str):
     这些函数的 .o 已被 modify_kbuild() 移出编译，若 SUSFS 启用则不应再调用，
     否则会造成 undefined symbol 链接错误。
     """
+    # 常见的已从 Kbuild 移除的 hook 清理调用；上游可能改名，多备候选。
     guarded_calls = (
         "ksu_lsm_hook_init();",
         "ksu_syscall_hook_manager_exit();",
         "ksu_lsm_hook_exit();",
+        "ksu_syscall_hook_exit();",
+        "ksu_hook_manager_exit();",
+        "ksu_lsm_exit();",
     )
     changed = False
     lines = s.split("\n")
@@ -425,27 +469,39 @@ def modify_ksud() -> bool:
     声明被删而调用残留，导致 -Werror 隐式声明编译错误。
 
     本函数用逐行宽松匹配把残留调用移除，并清理 ksud.h 的声明，保证无论 patch
-    部分应用到何种程度，编译都不会因该函数失败。
+    部分应用到何种程度，编译都不会因该函数失败。对上游 KernelSU 提交漂移和
+    函数名可能的微小变化提供多候选回退。
     """
     changed = False
 
     ksud_integration = KSU_KERNEL / "runtime" / "ksud_integration.c"
     ksud_h = KSU_KERNEL / "runtime" / "ksud.h"
 
-    # ksud_integration.c：移除所有对 ksu_stop_input_hook_runtime() 的调用。
+    # ksud_integration.c：移除所有对 ksu_stop_input_hook_runtime 的调用/定义。
     # 该函数已随 patch 一并被移除，残留调用会因声明缺失而触发 -Werror。
-    # 逐行匹配不依赖上下文缩进，对 KernelSU 提交漂移具备鲁棒性。
-    if _remove_lines_containing(ksud_integration, "ksu_stop_input_hook_runtime()"):
-        changed = True
-        print("ksud_integration.c: ksu_stop_input_hook_runtime() 调用已移除")
+    # 多候选回退：先匹配带 () 的调用，再匹配裸函数名（应对重命名/误拼）。
+    markers = [
+        "ksu_stop_input_hook_runtime()",
+        "ksu_stop_input_hook_runtime",
+    ]
+    for marker in markers:
+        if _remove_lines_containing(ksud_integration, marker):
+            changed = True
+            print(f"ksud_integration.c: 移除 {marker}")
+    if not changed:
+        print("ksud_integration.c: 未发现 ksu_stop_input_hook_runtime 残留，无需处理")
 
     # ksud.h：移除已不存在的函数声明，避免编译器把残留调用当隐式声明
     if ksud_h.exists():
-        if _remove_lines_containing(ksud_h, "void ksu_stop_input_hook_runtime(void);"):
-            changed = True
-            print("ksud.h: ksu_stop_input_hook_runtime() 声明已移除")
-        else:
-            print("ksud.h: ksu_stop_input_hook_runtime() 声明已不存在，无需处理")
+        h_markers = ["void ksu_stop_input_hook_runtime(void);", "ksu_stop_input_hook_runtime(void);"]
+        h_changed = False
+        for marker in h_markers:
+            if _remove_lines_containing(ksud_h, marker):
+                h_changed = True
+                print(f"ksud.h: 移除声明 {marker}")
+        if not h_changed:
+            print("ksud.h: ksu_stop_input_hook_runtime 声明已不存在，无需处理")
+        changed = changed or h_changed
 
     return changed
 
@@ -456,10 +512,20 @@ def main():
     kbuild_ok = modify_kbuild()
     ksud_ok = modify_ksud()
 
-    # init.c 是关键：没有 susfs_init() 就没有 SUSFS
+    # init.c 是关键：没有 susfs_init() 就没有 SUSFS，其余步骤为 best-effort
     if not init_ok:
         print("ERROR: 无法在 KernelSU init.c 中集成 SUSFS，构建将中断", file=sys.stderr)
         sys.exit(1)
+
+    # 非关键步骤失败只打印警告，不阻断构建，保证对上游 KernelSU 频繁变动的鲁棒性
+    if not kconfig_ok:
+        print("WARNING: Kconfig 集成失败，SUSFS 菜单可能缺失，但不影响编译", file=sys.stderr)
+    if not kbuild_ok:
+        print("WARNING: Kbuild 清理失败，旧 hook 编译单元可能残留，可能引发链接冲突", file=sys.stderr)
+    if not ksud_ok:
+        print("WARNING: ksud_integration.c/ksud.h 清理失败，可能残留 ksu_stop_input_hook_runtime", file=sys.stderr)
+
+    print("apply_kernelsu_susfs.py: 集成完成（关键步骤 init.c 已通过）")
     sys.exit(0)
 
 
