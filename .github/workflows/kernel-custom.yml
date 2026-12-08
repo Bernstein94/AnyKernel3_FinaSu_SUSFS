@@ -4,6 +4,11 @@ permissions:
   contents: write
   actions: write
 
+# 并发控制：使用新组名避免旧卡住的运行阻塞新运行
+concurrency:
+  group: kernel-custom-${{ github.ref }}-v2
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
     inputs:

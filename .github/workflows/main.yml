@@ -10,10 +10,10 @@
 
 name: 构建内核
 
-# 并发控制：同一分支只运行一个实例，新运行会取消旧的
+# 并发控制：使用新组名避免旧卡住的运行阻塞新运行
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: main-${{ github.ref }}-v2
+  cancel-in-progress: false
 
 permissions:
   contents: write
