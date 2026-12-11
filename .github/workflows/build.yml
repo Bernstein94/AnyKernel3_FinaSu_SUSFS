@@ -884,7 +884,7 @@ jobs:
               echo "SUSFS_LATEST_COMMIT_DATE=$SUSFS_LATEST_COMMIT_DATE" >> "$GITHUB_ENV"
               echo "SUSFS 仓库最新提交日期: $SUSFS_LATEST_COMMIT_DATE"
 
-          - name: 计算 AnyKernel3 命名版本
+      - name: 计算 AnyKernel3 命名版本
         working-directory: ${{ env.KERNEL_ROOT }}
         run: |
           KSU_VERSION=""
@@ -1412,6 +1412,7 @@ jobs:
         run: |
           # 前置检查：所有补丁资源必须存在，避免修改到一半再失败
           # 版本补丁来源：优先仓库自带 zram/<ver>，回退 SukiSU_patch/other/zram/zram_patch/<ver>
+          pick_zram_patch() {
             local name="$1"
             local local_path="$ZZH_PATCHES/zram/${{ inputs.kernel_version }}/$name"
             local upstream_path="$SUKISU_PATCHES/other/zram/zram_patch/${{ inputs.kernel_version }}/$name"
@@ -2203,7 +2204,7 @@ jobs:
           apply_patch "adjust_cpu_scan_order" "adjust_cpu_scan_order.patch"
           apply_patch "mem_opt_prefetch" "mem_opt_prefetch.patch"
           apply_patch "reduce_freeze_timeout" "reduce_freeze_timeout.patch"
-          apply_patch "ANDROID-mm-vmscan-force-MGLRU-fully-enabled-by-defau" "ANDROID-mm-vmscan-force-MGLRU-fully-enabled-by-defau.patch"
+          apply_patch "mm-vmscan-force-MGLRU-fully-enabled-by-default" "mm-vmscan-force-MGLRU-fully-enabled-by-default.patch"
           apply_patch "optimized_mem_operations" "optimized_mem_operations.patch"
           apply_patch "file_struct_8bytes_align" "file_struct_8bytes_align.patch"
           apply_patch "reduce_cache_pressure" "reduce_cache_pressure.patch"

@@ -977,7 +977,7 @@ jobs:
             echo "| NoMount 元模块 | $(flag "${{ inputs.use_nomount }}") |"
             echo "| USB-Arsenal | ✅ 启用 |"
             echo "| \`CVE-2026-43499\` 修复 | $(flag "${{ inputs.cve_2026_43499_patch }}") |"
-            echo "| PERF-Patches | $PERF_ROW |"
+            echo "| PERF-Patches/MGLRU | $PERF_ROW |"
             echo "| 兼容跳过 | $(flag "${{ inputs.skip_incompatible }}") |"
             echo "| 产物上传模式 | ${{ inputs.artifact_upload_mode }} |"
             echo "| 自定义内核版本名 | ${VER_ROW} |"
