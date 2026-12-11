@@ -816,7 +816,75 @@ jobs:
             echo "KSU_LATEST_COMMIT_DATE=未知" >> $GITHUB_ENV
           fi
 
-      - name: 计算 AnyKernel3 命名版本
+          # 在内核源码和 KSU 准备完成后再获取 SUSFS，避免在前期集中拉取。
+          - name: 克隆 SUSFS 源码
+            if: inputs.enable_susfs && inputs.ksu_mode != '禁用KSU'
+            run: |
+              set -euo pipefail
+
+              clone_susfs() {
+                local repository="$1" rc
+                rm -rf -- susfs4ksu || return 1
+                if git clone "$repository" -b "$SUSFS_BRANCH" susfs4ksu; then
+                  return 0
+                else
+                  rc=$?
+                fi
+                rm -rf -- susfs4ksu || return 1
+                return "$rc"
+              }
+
+              clone_susfs_with_retry() {
+                local attempt delay rc=1
+                for attempt in 1 2 3 4 5; do
+                  echo "克隆 $1（第 $attempt/5 次）..."
+                  if clone_susfs "$1"; then
+                    return 0
+                  else
+                    rc=$?
+                  fi
+                  if [ "$attempt" -lt 5 ]; then
+                    delay=$((15 * (1 << (attempt - 1)) + RANDOM % 10))
+                    echo "::warning::克隆 $1 失败（退出码 $rc），${delay} 秒后重试"
+                    sleep "$delay" || return 1
+                  fi
+                done
+                return "$rc"
+              }
+
+              # 克隆失败直接报错，避免遗漏所选功能后继续构建。
+              susfs_clone_failed() {
+                echo "::error::无法获取 SUSFS 分支 $1"
+                exit 1
+              }
+
+              SUSFS_BRANCH="gki-${{ inputs.android_version }}-${{ inputs.kernel_version }}"
+              if [ "$SUSFS_BRANCH" = "gki-android17-6.18" ]; then
+                SUSFS_REPO="https://github.com/LingLuo17/susfs4ksu.git"
+              else
+                SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
+              fi
+              echo "克隆 SUSFS (分支: $SUSFS_BRANCH, 仓库: $SUSFS_REPO)..."
+              clone_susfs_with_retry "$SUSFS_REPO" \
+                || susfs_clone_failed "$SUSFS_BRANCH"
+
+              CONFIG_FILE="config/config"
+              if [ -f "$CONFIG_FILE" ]; then
+                CUSTOM_ENABLED=$(grep "^custom=" "$CONFIG_FILE" | cut -d'=' -f2 || true)
+                if [ "$CUSTOM_ENABLED" == "true" ]; then
+                  CUSTOM_COMMIT=$(grep "^${SUSFS_BRANCH}=" "$CONFIG_FILE" | cut -d'=' -f2 || true)
+                  if [ -n "$CUSTOM_COMMIT" ]; then
+                    echo "切换 SUSFS 到自定义提交: $CUSTOM_COMMIT"
+                    git -C susfs4ksu checkout "$CUSTOM_COMMIT"
+                  fi
+                fi
+              fi
+              echo "SUSFS 实际提交: $(git -C susfs4ksu rev-parse HEAD)"
+              SUSFS_LATEST_COMMIT_DATE=$(git -C susfs4ksu log -1 --date=format:'%Y-%m-%d %H:%M:%S %z' --format='%cd')
+              echo "SUSFS_LATEST_COMMIT_DATE=$SUSFS_LATEST_COMMIT_DATE" >> "$GITHUB_ENV"
+              echo "SUSFS 仓库最新提交日期: $SUSFS_LATEST_COMMIT_DATE"
+
+          - name: 计算 AnyKernel3 命名版本
         working-directory: ${{ env.KERNEL_ROOT }}
         run: |
           KSU_VERSION=""
@@ -1874,7 +1942,7 @@ jobs:
           fi
 
           # SukiSU-Nova main 分支把 KSU_SUSFS 的 Kconfig 默认值设为 y；未集成 SUSFS
-          # （android17-6.18 没有 SUSFS 分支，或选择了禁用 SUSFS、SUSFS 自动跳过）
+          # （选择了禁用 SUSFS）
           # 时必须显式关闭，否则 kernel_includes.h 会引用不存在的 <linux/susfs.h>
           # 导致编译失败。仅在 KernelSU 源码确实声明该选项时写入，避免 fragment 校验失败。
           if [ "${{ inputs.ksu_variant }}" = "SukiSU-Nova" ] && [ "${{ inputs.ksu_mode }}" != "禁用KSU" ] \
